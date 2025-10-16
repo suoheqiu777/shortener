@@ -1,0 +1,18 @@
+Name: shortener-api
+Host: 0.0.0.0
+Port: 8888
+
+
+ShortUrlDB:
+  DSN: "root:123456@tcp(127.0.0.1:13306)/shortener?charset=utf8mb4&parseTime=True&loc=Local"
+
+Sequence:
+  DSN: "root:123456@tcp(127.0.0.1:13306)/shortener?charset=utf8mb4&parseTime=True&loc=Local"
+
+BaseString: "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+ShortUrlBlackList : [ "api", "admin", "login", "logout", "register", "user", "users","fuck"]
+
+ShortDomain: "qimi.cn"
+
+CacheRedis:
+  - Host: 127.0.0.1:16379
