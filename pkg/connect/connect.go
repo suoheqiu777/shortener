@@ -6,15 +6,15 @@ import (
 	"time"
 )
 
-//client 全局的HTTP客户端
+// client 全局的HTTP客户端
 var client = &http.Client{
 	Transport: &http.Transport{
 		DisableKeepAlives: true,
 	},
-	Timeout: 2 * time.Second,
+	Timeout: 10 * time.Second,
 }
 
-//Get 判断url是否能请求通
+// Get 判断url是否能请求通
 func Get(url string) bool {
 	resp, err := client.Get(url)
 	if err != nil {

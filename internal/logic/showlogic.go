@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"shortener/internal/cache"
 	"shortener/internal/svc"
 	"shortener/internal/types"
 
@@ -42,6 +43,43 @@ func (l *ShowLogic) Show(req *types.ShowRequest) (resp *types.ShowResponse, err 
 		return nil, errors.New("404")
 	}
 	//1.1 查询数据库之前可增加缓存层
+	// 2. 先查Redis缓存
+	cacheData, err := l.svcCtx.ShortUrlCache.Get(l.ctx, req.ShortUrl)
+	if err != nil {
+		logx.Errorw("Get cache failed", logx.Field("err", err.Error()))
+	}
+	var longUrl string
+	if cacheData != nil && cacheData.LongUrl != "" {
+		longUrl = cacheData.LongUrl
+		// 缓存命中，异步更新点击量
+		// 异步更新点击量（使用background context避免上下文取消）
+		go l.incrementClickCount(context.Background(), req.ShortUrl)
+	} else {
+		// 3. 缓存未命中，查询数据库
+		u, err := l.svcCtx.ShortUrlModel.FindOneBySurl(l.ctx, sql.NullString{req.ShortUrl, true})
+		if err != nil {
+			if err == sql.ErrNoRows {
+				return nil, errors.New("404")
+			}
+			logx.Errorw("FindOneBySurl failed", logx.Field("err", err.Error()))
+			return nil, err
+		}
+
+		longUrl = u.Lurl.String
+
+		// 4. 将查询结果写入缓存
+		newCacheData := &cache.CacheData{
+			LongUrl: u.Lurl.String,
+			MD5:     u.Md5.String,
+		}
+		if err := l.svcCtx.ShortUrlCache.Set(l.ctx, req.ShortUrl, newCacheData); err != nil {
+			logx.Errorw("Set cache failed", logx.Field("err", err.Error()))
+		}
+		// 异步更新点击量
+		go l.incrementClickCount(context.Background(), req.ShortUrl)
+
+		return &types.ShowResponse{LongUrl: longUrl}, nil
+	}
 	//go-zero的缓存支持singleflight
 	u, err := l.svcCtx.ShortUrlModel.FindOneBySurl(l.ctx, sql.NullString{req.ShortUrl, true})
 	if err != nil {
@@ -61,4 +99,10 @@ func (l *ShowLogic) Show(req *types.ShowRequest) (resp *types.ShowResponse, err 
 // loadDataToBloomFilter 加载已有的短链接数据到布隆过滤器
 func loadDataToBloomFilter() {
 
+}
+func (l *ShowLogic) incrementClickCount(ctx context.Context, shortCode string) {
+	_, err := l.svcCtx.ShortUrlCache.IncrementClick(ctx, shortCode)
+	if err != nil {
+		logx.Errorw("IncrementClick failed", logx.Field("shortCode", shortCode), logx.Field("err", err.Error()))
+	}
 }

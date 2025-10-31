@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
+	"shortener/internal/cache"
 	"shortener/model"
 	"shortener/pkg/base62"
 	"shortener/pkg/urltool"
@@ -32,7 +33,7 @@ func NewConvertLogic(ctx context.Context, svcCtx *svc.ServiceContext) *ConvertLo
 	}
 }
 
-//Convert 转链业务逻辑：输入一个长链接 -->转为短链接
+// Convert 转链业务逻辑：输入一个长链接 -->转为短链接
 func (l *ConvertLogic) Convert(req *types.ConvertRequest) (resp *types.ConvertResponse, err error) {
 	//1. 校验输入的数据
 	//1.1 数据不能为空
@@ -40,7 +41,6 @@ func (l *ConvertLogic) Convert(req *types.ConvertRequest) (resp *types.ConvertRe
 	//	return nil, types.ParamError
 	//}
 	//使用validator包来做参数校验
-
 	//1.2 输入的长链接能请求通的网址
 	if !connect.Get(req.LongUrl) {
 		return nil, errors.New("无效的链接")
@@ -101,8 +101,22 @@ func (l *ConvertLogic) Convert(req *types.ConvertRequest) (resp *types.ConvertRe
 	if err := l.svcCtx.Filter.Add([]byte(short)); err != nil {
 		logx.Errorw("BloomFilter.Add failed", logx.LogField{Key: "err", Value: err.Error()})
 	}
-	//5. 返回响应
-	// 5.1 返回短域名+短链接
+
+	//5.设置缓存
+	cacheData := &cache.CacheData{
+		LongUrl: req.LongUrl,
+		MD5:     md5Value,
+	}
+
+	if err := l.svcCtx.ShortUrlCache.Set(l.ctx, short, cacheData); err != nil {
+		logx.Errorw("Set cache failed", logx.Field("err", err.Error()))
+	}
+
+	if err := l.svcCtx.ShortUrlCache.SetMD5Mapping(l.ctx, md5Value, short); err != nil {
+		logx.Errorw("Set MD5 mapping failed", logx.Field("err", err.Error()))
+	}
+	//6. 返回响应
+	// 6.1 返回短域名+短链接
 	shortUrl := l.svcCtx.Config.ShortDomain + "/" + short
 	return &types.ConvertResponse{
 		ShortUrl: shortUrl,

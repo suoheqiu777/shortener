@@ -1,6 +1,6 @@
 Name: shortener-api
 Host: 0.0.0.0
-Port: 8888
+Port: 8000
 
 
 ShortUrlDB:
@@ -15,4 +15,8 @@ ShortUrlBlackList : [ "api", "admin", "login", "logout", "register", "user", "us
 ShortDomain: "qimi.cn"
 
 CacheRedis:
-  - Host: 127.0.0.1:16379
+  - host: 127.0.0.1:16379
+    port: 16379
+    db: 0
+    password: ""
+    pool_size: 100

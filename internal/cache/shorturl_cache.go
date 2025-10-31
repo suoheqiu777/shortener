@@ -1,0 +1,120 @@
+package cache
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+	"time"
+
+	"github.com/zeromicro/go-zero/core/stores/redis"
+)
+
+const (
+	ShortUrlKeyPrefix = "shorturl:"
+	ClickCountPrefix  = "clicks:"
+	MD5MappingPrefix  = "md5:"
+	CacheExpiration   = 24 * time.Hour
+)
+
+type ShortUrlCache struct {
+	redisClient *redis.Redis
+}
+
+func NewShortUrlCache(redisClient *redis.Redis) *ShortUrlCache {
+	return &ShortUrlCache{
+		redisClient: redisClient,
+	}
+}
+
+type CacheData struct {
+	LongUrl string `json:"long_url"`
+	MD5     string `json:"md5"`
+}
+
+// Get 根据短码获取缓存
+func (c *ShortUrlCache) Get(ctx context.Context, shortCode string) (*CacheData, error) {
+	key := ShortUrlKeyPrefix + shortCode
+	data, err := c.redisClient.Get(key)
+	if err != nil {
+		if err == redis.Nil {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	var cacheData CacheData
+	if err := json.Unmarshal([]byte(data), &cacheData); err != nil {
+		c.redisClient.Del(key)
+		return nil, err
+	}
+
+	return &cacheData, nil
+}
+
+// Set 设置短链接缓存
+func (c *ShortUrlCache) Set(ctx context.Context, shortCode string, cacheData *CacheData) error {
+	key := ShortUrlKeyPrefix + shortCode
+	data, err := json.Marshal(cacheData)
+	if err != nil {
+		return err
+	}
+	return c.redisClient.Setex(key, string(data), int(CacheExpiration.Seconds()))
+}
+
+// IncrementClick 增加点击量
+func (c *ShortUrlCache) IncrementClick(ctx context.Context, shortCode string) (int64, error) {
+	key := ClickCountPrefix + shortCode
+	return c.redisClient.Incr(key)
+}
+
+// GetClickCount 获取点击量
+func (c *ShortUrlCache) GetClickCount(ctx context.Context, shortCode string) (int64, error) {
+	key := ClickCountPrefix + shortCode
+	data, err := c.redisClient.GetCtx(ctx, key)
+	if err != nil {
+		if err == redis.Nil {
+			return 0, nil // 键不存在时返回0
+		}
+		return 0, err
+	}
+	// 将字符串转换为int64
+	if data == "" {
+		return 0, nil
+	}
+	count, err := strconv.ParseInt(data, 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+// GetByMD5 根据MD5查询是否已存在长链接
+func (c *ShortUrlCache) GetByMD5(ctx context.Context, md5 string) (string, error) {
+	key := MD5MappingPrefix + md5
+	shortCode, err := c.redisClient.Get(key)
+	if err == redis.Nil {
+		return "", nil
+	}
+	return shortCode, err
+}
+
+// SetMD5Mapping 设置MD5到短码的映射
+func (c *ShortUrlCache) SetMD5Mapping(ctx context.Context, md5, shortCode string) error {
+	key := MD5MappingPrefix + md5
+	return c.redisClient.Setex(key, shortCode, int(CacheExpiration.Seconds()))
+}
+
+// GetClickCounts 批量获取点击量
+func (c *ShortUrlCache) GetClickCounts(ctx context.Context, shortCodes []string) (map[string]int64, error) {
+	counts := make(map[string]int64)
+
+	for _, code := range shortCodes {
+		count, err := c.GetClickCount(ctx, code)
+		if err != nil {
+			return nil, err
+		}
+		counts[code] = count
+	}
+
+	return counts, nil
+}
