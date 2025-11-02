@@ -4,6 +4,7 @@ import (
 	"github.com/zeromicro/go-zero/core/bloom"
 	"github.com/zeromicro/go-zero/core/stores/redis"
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
+	"golang.org/x/sync/singleflight"
 	"shortener/internal/cache"
 	"shortener/internal/config"
 	"shortener/model"
@@ -11,22 +12,20 @@ import (
 )
 
 type ServiceContext struct {
-	Config        config.Config
-	ShortUrlModel model.ShortUrlMapModel
-
-	Sequence *sequence.MySQL
-
+	Config            config.Config
+	ShortUrlModel     model.ShortUrlMapModel
+	Sequence          *sequence.MySQL
 	ShortUrlBlackList map[string]struct{}
 	RedisClient       *redis.Redis
 	ShortUrlCache     *cache.ShortUrlCache
 	//bloom filter
-	Filter *bloom.Filter
+	Filter  *bloom.Filter
+	SFGroup singleflight.Group
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
 	// 初始化数据库连接
 	conn := sqlx.NewMysql(c.ShortUrlDB.DSN)
-
 	// 初始化Redis客户端
 	redisClient := redis.MustNewRedis(c.CacheRedis[0].RedisConf)
 	//把配置文件中的黑名单加载到map中，方便判断

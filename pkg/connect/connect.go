@@ -22,5 +22,5 @@ func Get(url string) bool {
 		return false
 	}
 	resp.Body.Close()
-	return resp.StatusCode == http.StatusOK //别人给我发一个跳转响应在这不算过
+	return resp.StatusCode == http.StatusOK //跳转响应在这不行
 }

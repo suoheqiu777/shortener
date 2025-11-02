@@ -30,9 +30,7 @@ func (l *ShowLogic) Show(req *types.ShowRequest) (resp *types.ShowResponse, err 
 
 	//1. 根据短链接查询原始的长连接
 	//1.0  布隆过滤器
-	//不存在的缓存直接返回404，不需要后续处理
-	//a. 基于内存版本,服务重启后就没了，所以每次重启都要加载一下已有的短链接（从数据库中查询）
-	//b. 基于reids版本
+	//不存在的缓存直接返回404
 	exist, err := l.svcCtx.Filter.Exists([]byte(req.ShortUrl))
 	if err != nil {
 		logx.Errorw("Filter.Exists failed", logx.LogField{Key: "err", Value: err.Error()})
@@ -80,7 +78,7 @@ func (l *ShowLogic) Show(req *types.ShowRequest) (resp *types.ShowResponse, err 
 
 		return &types.ShowResponse{LongUrl: longUrl}, nil
 	}
-	//go-zero的缓存支持singleflight
+	//go-zero的缓存使用singleflight
 	u, err := l.svcCtx.ShortUrlModel.FindOneBySurl(l.ctx, sql.NullString{req.ShortUrl, true})
 	if err != nil {
 		if err == sql.ErrNoRows {

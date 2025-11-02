@@ -6,10 +6,9 @@ import (
 	"github.com/zeromicro/go-zero/core/stores/sqlx"
 )
 
-//建立MySQL连接 执行REPLACE INTO语句
-//REPLACE INTO sequence (stub) VALUES ('a');
-//SELECT LAST_INSERT_ID();
-
+// 建立MySQL连接 执行REPLACE INTO语句
+// REPLACE INTO sequence (stub) VALUES ('a');
+// SELECT LAST_INSERT_ID();
 const sqlReplaceIntoStub = `REPLACE INTO sequence (stub) VALUES ('a');`
 
 type MySQL struct {

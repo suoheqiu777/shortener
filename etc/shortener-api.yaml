@@ -9,10 +9,10 @@ ShortUrlDB:
 Sequence:
   DSN: "root:123456@tcp(127.0.0.1:13306)/shortener?charset=utf8mb4&parseTime=True&loc=Local"
 
-BaseString: "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+BaseString: "45MCQOU89aRNbSTcd01VvwWP23efghijklmKLBnoYZp6GHI7qrstyzADEuxFJX"
 ShortUrlBlackList : [ "api", "admin", "login", "logout", "register", "user", "users","fuck"]
 
-ShortDomain: "qimi.cn"
+ShortDomain: "suoheqiu.cn"
 
 CacheRedis:
   - host: 127.0.0.1:16379

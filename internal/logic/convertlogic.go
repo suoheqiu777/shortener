@@ -45,9 +45,9 @@ func (l *ConvertLogic) Convert(req *types.ConvertRequest) (resp *types.ConvertRe
 	if !connect.Get(req.LongUrl) {
 		return nil, errors.New("无效的链接")
 	}
-	//1.3 判断之前是否已经转链过（数据库是否已经存在该长链接）
+	//1.3 判断之前是否已经转链过
 	//1.3.1 给长链接生成MD5值
-	md5Value := md5.Sum([]byte(req.LongUrl)) //这里使用的是项目中封装的md5方法
+	md5Value := md5.Sum([]byte(req.LongUrl)) //这里是项目中封装的md5方法
 	//1.3.2 拿md5去数据库查是否存在
 	u, err := l.svcCtx.ShortUrlModel.FindOneByMd5(l.ctx, sql.NullString{md5Value, true})
 	if err != sqlx.ErrNotFound {
@@ -57,7 +57,7 @@ func (l *ConvertLogic) Convert(req *types.ConvertRequest) (resp *types.ConvertRe
 		logx.Errorw("ShortUrlModel.FindOneByMd5 failed", logx.LogField{Key: "err", Value: err.Error()})
 		return nil, err
 	}
-	//1.4输入的不能是一个短链接（避免循环转链）
+	//1.4输入的不能是一个短链接
 	//输入的是一个完整的url
 	basePath, err := urltool.GetBasePath(req.LongUrl)
 	if err != nil {
@@ -75,7 +75,7 @@ func (l *ConvertLogic) Convert(req *types.ConvertRequest) (resp *types.ConvertRe
 	var short string
 	for {
 		//2. 取号 基于MySQL实现的发号器
-		//每来一个转链请求，我们就使用 REPLACE INFO语句王sequence表插入一条数据，并且取出主键id作为号码
+		//来一个转链请求，使用 REPLACE INFO语句王sequence表插入一条数据，并且取出主键id作为号码
 		seq, err := l.svcCtx.Sequence.Next()
 		if err != nil {
 			logx.Errorw("l.svcCtx.Sequence.Next failed", logx.LogField{Key: "err", Value: err.Error()})
