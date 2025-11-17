@@ -20,3 +20,9 @@ CacheRedis:
     db: 0
     password: ""
     pool_size: 100
+
+Kafka:
+  Enabled: true
+  Brokers:
+    - "localhost:9092"
+  Topic: "short_url_clicks"

@@ -4,11 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/zeromicro/go-zero/core/logx"
 	"shortener/internal/cache"
 	"shortener/internal/svc"
 	"shortener/internal/types"
-
-	"github.com/zeromicro/go-zero/core/logx"
 )
 
 type ShowLogic struct {
@@ -27,80 +26,94 @@ func NewShowLogic(ctx context.Context, svcCtx *svc.ServiceContext) *ShowLogic {
 
 func (l *ShowLogic) Show(req *types.ShowRequest) (resp *types.ShowResponse, err error) {
 	//查看短链接 -> 重定向到真实的链接
-
 	//1. 根据短链接查询原始的长连接
-	//1.0  布隆过滤器
-	//不存在的缓存直接返回404
+	// 1. 布隆过滤器检查
 	exist, err := l.svcCtx.Filter.Exists([]byte(req.ShortUrl))
 	if err != nil {
 		logx.Errorw("Filter.Exists failed", logx.LogField{Key: "err", Value: err.Error()})
 		return nil, err
 	}
-	//不存在的短链接直接返回
 	if !exist {
 		return nil, errors.New("404")
 	}
-	//1.1 查询数据库之前可增加缓存层
-	// 2. 先查Redis缓存
-	cacheData, err := l.svcCtx.ShortUrlCache.Get(l.ctx, req.ShortUrl)
+
+	// 2. 使用singleflight保护
+	key := "show:" + req.ShortUrl
+	result, err, _ := l.svcCtx.SFGroup.Do(key, func() (interface{}, error) {
+		// 使用请求上下文进行数据库和缓存操作
+		return l.getLongUrl(l.ctx, req.ShortUrl)
+	})
+
 	if err != nil {
-		logx.Errorw("Get cache failed", logx.Field("err", err.Error()))
+		return nil, err
 	}
-	var longUrl string
+
+	// 3. 异步处理点击事件（使用独立上下文）
+	go l.handleClickEvent(req.ShortUrl)
+
+	return result.(*types.ShowResponse), nil
+}
+
+func (l *ShowLogic) getLongUrl(ctx context.Context, shortUrl string) (*types.ShowResponse, error) {
+	// 先查缓存
+	cacheData, err := l.svcCtx.ShortUrlCache.Get(ctx, shortUrl)
+	if err != nil {
+		logx.Errorw("Get cache failed", logx.Field("shortUrl", shortUrl), logx.Field("err", err.Error()))
+	}
+
 	if cacheData != nil && cacheData.LongUrl != "" {
-		longUrl = cacheData.LongUrl
-		// 缓存命中，异步更新点击量
-		// 异步更新点击量（使用background context避免上下文取消）
-		go l.incrementClickCount(context.Background(), req.ShortUrl)
-	} else {
-		// 3. 缓存未命中，查询数据库
-		u, err := l.svcCtx.ShortUrlModel.FindOneBySurl(l.ctx, sql.NullString{req.ShortUrl, true})
-		if err != nil {
-			if err == sql.ErrNoRows {
-				return nil, errors.New("404")
-			}
-			logx.Errorw("FindOneBySurl failed", logx.Field("err", err.Error()))
-			return nil, err
-		}
-
-		longUrl = u.Lurl.String
-
-		// 4. 将查询结果写入缓存
-		newCacheData := &cache.CacheData{
-			LongUrl: u.Lurl.String,
-			MD5:     u.Md5.String,
-		}
-		if err := l.svcCtx.ShortUrlCache.Set(l.ctx, req.ShortUrl, newCacheData); err != nil {
-			logx.Errorw("Set cache failed", logx.Field("err", err.Error()))
-		}
-		// 异步更新点击量
-		go l.incrementClickCount(context.Background(), req.ShortUrl)
-
-		return &types.ShowResponse{LongUrl: longUrl}, nil
+		return &types.ShowResponse{LongUrl: cacheData.LongUrl}, nil
 	}
-	//go-zero的缓存使用singleflight
-	u, err := l.svcCtx.ShortUrlModel.FindOneBySurl(l.ctx, sql.NullString{req.ShortUrl, true})
+
+	// 缓存未命中，查询数据库
+	u, err := l.svcCtx.ShortUrlModel.FindOneBySurl(ctx, sql.NullString{String: shortUrl, Valid: true})
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, errors.New("404")
 		}
-		logx.Errorw("ShortUrlModel.FindOneBySurl failed", logx.LogField{Key: "err", Value: err.Error()})
+		logx.Errorw("FindOneBySurl failed", logx.Field("shortUrl", shortUrl), logx.Field("err", err.Error()))
 		return nil, err
 	}
 
-	//2. 返回查询到的长连接，在调用handler的时候进行重定向
-	return &types.ShowResponse{
+	longUrl := u.Lurl.String
+
+	// 写入缓存
+	newCacheData := &cache.CacheData{
 		LongUrl: u.Lurl.String,
-	}, nil
+		MD5:     u.Md5.String,
+	}
+	if err := l.svcCtx.ShortUrlCache.Set(ctx, shortUrl, newCacheData); err != nil {
+		logx.Errorw("Set cache failed", logx.Field("shortUrl", shortUrl), logx.Field("err", err.Error()))
+	}
+
+	return &types.ShowResponse{LongUrl: longUrl}, nil
 }
 
-// loadDataToBloomFilter 加载已有的短链接数据到布隆过滤器
-func loadDataToBloomFilter() {
+func (l *ShowLogic) handleClickEvent(shortUrl string) {
+	// 使用独立上下文进行异步操作
+	ctx := context.Background()
 
+	if l.svcCtx.KafkaProducer != nil {
+		// 使用带重试的 Kafka 发送
+		const maxRetries = 3
+		err := l.svcCtx.KafkaProducer.SendClickEventWithRetry(shortUrl, maxRetries)
+		if err != nil {
+			logx.Errorw("Kafka send failed, fallback to direct update",
+				logx.Field("err", err.Error()))
+			// Kafka 失败时降级到直接更新 Redis
+			l.updateClickCountDirectly(ctx, shortUrl)
+		}
+	} else {
+		// 直接更新 Redis
+		l.updateClickCountDirectly(ctx, shortUrl)
+	}
 }
-func (l *ShowLogic) incrementClickCount(ctx context.Context, shortCode string) {
-	_, err := l.svcCtx.ShortUrlCache.IncrementClick(ctx, shortCode)
+
+func (l *ShowLogic) updateClickCountDirectly(ctx context.Context, shortUrl string) {
+	_, err := l.svcCtx.ShortUrlCache.IncrementClick(ctx, shortUrl)
 	if err != nil {
-		logx.Errorw("IncrementClick failed", logx.Field("shortCode", shortCode), logx.Field("err", err.Error()))
+		logx.Errorw("Failed to increment click count", logx.Field("shortUrl", shortUrl), logx.Field("err", err.Error()))
+	} else {
+		logx.Infof("Click count updated for: %s", shortUrl)
 	}
 }

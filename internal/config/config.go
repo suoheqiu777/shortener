@@ -18,4 +18,9 @@ type Config struct {
 	Sequence          struct {
 		DSN string
 	}
+	Kafka struct {
+		Brokers []string
+		Topic   string
+		Enabled bool
+	}
 }
