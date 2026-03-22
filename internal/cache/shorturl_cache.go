@@ -13,7 +13,9 @@ const (
 	ShortUrlKeyPrefix = "shorturl:"
 	ClickCountPrefix  = "clicks:"
 	MD5MappingPrefix  = "md5:"
+	SuspectDeadPrefix = "suspect_dead:"
 	CacheExpiration   = 24 * time.Hour
+	SuspectDeadExpiry = 72 * time.Hour // 疑似失效标记保留72小时
 )
 
 type ShortUrlCache struct {
@@ -40,6 +42,9 @@ func (c *ShortUrlCache) Get(ctx context.Context, shortCode string) (*CacheData, 
 			return nil, nil
 		}
 		return nil, err
+	}
+	if data == "" {
+		return nil, nil
 	}
 
 	var cacheData CacheData
@@ -117,4 +122,26 @@ func (c *ShortUrlCache) GetClickCounts(ctx context.Context, shortCodes []string)
 	}
 
 	return counts, nil
+}
+
+// MarkSuspectDead 将短链接标记为疑似失效
+func (c *ShortUrlCache) MarkSuspectDead(ctx context.Context, shortCode string, statusCode int) error {
+	key := SuspectDeadPrefix + shortCode
+	return c.redisClient.SetexCtx(ctx, key, strconv.Itoa(statusCode), int(SuspectDeadExpiry.Seconds()))
+}
+
+// IsSuspectDead 检查短链接是否被标记为疑似失效，返回状态码(0表示正常)
+func (c *ShortUrlCache) IsSuspectDead(ctx context.Context, shortCode string) (int, error) {
+	key := SuspectDeadPrefix + shortCode
+	val, err := c.redisClient.GetCtx(ctx, key)
+	if err == redis.Nil {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if val == "" {
+		return 0, nil
+	}
+	return strconv.Atoi(val)
 }

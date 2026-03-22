@@ -15,6 +15,14 @@ type ClickEvent struct {
 	Timestamp time.Time `json:"timestamp"`
 }
 
+// HealthEvent 链接健康检查失效事件
+type HealthEvent struct {
+	ShortUrl   string    `json:"short_url"`
+	LongUrl    string    `json:"long_url"`
+	StatusCode int       `json:"status_code"`
+	Timestamp  time.Time `json:"timestamp"`
+}
+
 type Producer struct {
 	writer *kafka.Writer
 	topic  string
@@ -65,6 +73,11 @@ func (p *Producer) SendClickEventWithRetry(shortUrl string, maxRetries int) erro
 		return fmt.Errorf("Kafka producer is not initialized")
 	}
 
+	if p.writer == nil {
+		logx.Errorf("Kafka producer writer is not initialized (writer is nil)")
+		return fmt.Errorf("Kafka producer is not initialized")
+	}
+
 	event := ClickEvent{
 		ShortUrl:  shortUrl,
 		Timestamp: time.Now(),
@@ -105,5 +118,37 @@ func (p *Producer) Close() error {
 	if p == nil {
 		return nil
 	}
-	return p.writer.Close()
+	if p.writer == nil {
+		return nil
+	}
+	err := p.writer.Close()
+	p.writer = nil
+	if err != nil {
+		logx.Errorf("Error closing Kafka producer: %v", err)
+		return err
+	}
+	logx.Infof("Kafka producer for topic %s closed", p.topic)
+	return nil
+}
+
+// SendHealthEvent 发送链接健康检查失效事件
+func (p *Producer) SendHealthEvent(shortUrl, longUrl string, statusCode int) error {
+	if p == nil || p.writer == nil {
+		return fmt.Errorf("Kafka producer is not initialized")
+	}
+
+	event := HealthEvent{
+		ShortUrl:   shortUrl,
+		LongUrl:    longUrl,
+		StatusCode: statusCode,
+		Timestamp:  time.Now(),
+	}
+	eventJSON, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return p.writer.WriteMessages(ctx, kafka.Message{Value: eventJSON})
 }

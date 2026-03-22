@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"github.com/zeromicro/go-zero/core/logx"
 	"shortener/internal/cache"
 	"shortener/internal/svc"
@@ -37,7 +38,16 @@ func (l *ShowLogic) Show(req *types.ShowRequest) (resp *types.ShowResponse, err 
 		return nil, errors.New("404")
 	}
 
-	// 2. 使用singleflight保护
+	// 2. 检查链接是否被标记为疑似失效
+	statusCode, err := l.svcCtx.ShortUrlCache.IsSuspectDead(l.ctx, req.ShortUrl)
+	if err != nil {
+		logx.Errorw("IsSuspectDead check failed", logx.Field("shortUrl", req.ShortUrl), logx.Field("err", err.Error()))
+	}
+	if statusCode != 0 {
+		return nil, fmt.Errorf("链接已失效(status=%d)", statusCode)
+	}
+
+	// 3. 使用singleflight保护
 	key := "show:" + req.ShortUrl
 	result, err, _ := l.svcCtx.SFGroup.Do(key, func() (interface{}, error) {
 		// 使用请求上下文进行数据库和缓存操作
@@ -48,7 +58,7 @@ func (l *ShowLogic) Show(req *types.ShowRequest) (resp *types.ShowResponse, err 
 		return nil, err
 	}
 
-	// 3. 异步处理点击事件（使用独立上下文）
+	// 4. 异步处理点击事件（使用独立上下文）
 	go l.handleClickEvent(req.ShortUrl)
 
 	return result.(*types.ShowResponse), nil

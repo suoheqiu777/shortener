@@ -23,4 +23,9 @@ type Config struct {
 		Topic   string
 		Enabled bool
 	}
+	Inspector struct {
+		Enabled   bool
+		IntervalM int // 巡检间隔（分钟），默认10
+		BatchSize int // 每批巡检数量，默认100
+	}
 }

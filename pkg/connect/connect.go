@@ -24,3 +24,18 @@ func Get(url string) bool {
 	resp.Body.Close()
 	return resp.StatusCode == http.StatusOK //跳转响应在这不行
 }
+
+// Head 发起HEAD请求检查链接可用性，返回HTTP状态码和错误
+// 用于健康巡检，避免下载响应体
+func Head(url string) (int, error) {
+	req, err := http.NewRequest(http.MethodHead, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	resp.Body.Close()
+	return resp.StatusCode, nil
+}

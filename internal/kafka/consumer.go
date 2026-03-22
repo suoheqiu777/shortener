@@ -31,6 +31,25 @@ func NewConsumer(brokers []string, topic string, cache *cache.ShortUrlCache) (*C
 	}
 	defer conn.Close()
 
+	// 检查主题是否存在
+	partitions, err := conn.ReadPartitions()
+	if err != nil {
+		logx.Errorf("Failed to read partitions: %v", err)
+		return nil, fmt.Errorf("Failed to read partitions: %v", err)
+	}
+
+	topicExists := false
+	for _, p := range partitions {
+		if p.Topic == topic {
+			topicExists = true
+			break
+		}
+	}
+
+	if !topicExists {
+		logx.Errorf("Kafka topic %s does not exist, it will be created automatically", topic)
+	}
+
 	return &Consumer{
 		reader: kafka.NewReader(kafka.ReaderConfig{
 			Brokers: brokers,

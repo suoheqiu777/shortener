@@ -26,3 +26,8 @@ Kafka:
   Brokers:
     - "localhost:9092"
   Topic: "short_url_clicks"
+
+Inspector:
+  Enabled: true
+  IntervalM: 10   # 巡检间隔（分钟）
+  BatchSize: 100  # 每批巡检数量

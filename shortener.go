@@ -54,6 +54,11 @@ func main() {
 
 	handler.RegisterHandlers(server, ctx)
 
+	// 启动链接健康巡检器
+	if ctx.Inspector != nil {
+		ctx.Inspector.Start()
+	}
+
 	// 优雅关机处理
 	setupGracefulShutdown(server, ctx, kafkaConsumer)
 
@@ -84,7 +89,12 @@ func setupGracefulShutdown(server *rest.Server, svcCtx *svc.ServiceContext, kafk
 			}
 		}
 
-		// 3. 关闭 Kafka 生产者（等待异步消息发送完成）
+		// 3. 停止链接健康巡检器
+		if svcCtx.Inspector != nil {
+			svcCtx.Inspector.Stop()
+		}
+
+		// 4. 关闭 Kafka 生产者（等待异步消息发送完成）
 		if svcCtx.KafkaProducer != nil {
 			logx.Info("Closing Kafka producer...")
 			// 等待一段时间让异步消息发送完成
